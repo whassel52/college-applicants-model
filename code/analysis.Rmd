@@ -1,0 +1,258 @@
+---
+output: pdf_document
+title: "An Empirical Study of Factors Influencing Application Volume at U.S. Postsecondary Institutions"
+author: William J. Hassel
+affiliation: Carleton College
+abstract: 
+    "This project investigates factors influencing the number of applications received by colleges in the United States, focusing on how public-facing variables such as test scores, tuition costs, and financial aid interact with institutional characteristics. Using data from the 2022–2023 admissions cycle, I modeled applicant volume using a log-linked negative binomial regression with interaction and nonlinear terms. Results suggest that the effect of acceptance rate and percent aid on application volume depends on a college’s retention rate, and that test-optional schools receive significantly more applicants. These findings illustrate how a college's appeal to prospective students may be shaped by the combined presentation of several key metrics."
+geometry: margin=1in
+fontsize: 11pt
+indent: false
+header-includes:
+  - \setlength\parindent{0pt}
+  - \setlength\parskip{1em}
+  - \usepackage{graphicx}
+  - \usepackage{float}
+---
+
+```{r setup, include=FALSE}
+library(ggplot2)
+library(patchwork)
+library(dplyr)
+library(broom)
+library(GGally)
+library(knitr)
+knitr::opts_chunk$set(echo = TRUE, 
+                      fig.align = "center",
+                      fig.pos = "H")
+```
+
+\section{1. Introduction}
+
+Prior research has shown that variables such as acceptance rate, standardized test scores, and financial aid offerings are associated with application volume (Hossler et al., 1999). However, many of these factors do not operate independently. For instance, the perceived desirability of a low acceptance rate may vary depending on other signals of institutional quality, such as student retention. Similarly, the influence of financial aid availability may differ depending on a college’s overall cost of attendance.
+
+These interdependencies suggest that prospective students may be responding to a more complex set of institutional signals than any single variable can capture. Colleges do not present themselves to applicants in isolation, so information about selectivity, cost, aid, and student success are often evaluated together, both in public datasets and in rankings or promotional materials. As a result, understanding how these characteristics interact may be key to explaining variation in application behavior.
+
+My goal is to explore how combinations of commonly reported variables affect application behavior using admissions data from the 2022–2023 cycle, aiming to contribute a more nuanced understanding of how public-facing institutional data may shape student decision-making. This analysis focuses on four-year institutions and emphasizes interaction and nonlinear effects that may otherwise be overlooked in simpler additive models.
+
+\section{2. Data}
+
+```{r, echo=FALSE, include=FALSE}
+# Importing and cleaning data
+
+colleges2022 <- read.csv("2022colleges.csv")
+colleges2023 <- read.csv("admissions2023.csv")
+
+colleges <- subset(colleges2022, ADM2022_RV.Applicants.total != "")
+colleges <- subset(colleges, ADM2022_RV.Applicants.total >= 300)
+colleges <- merge(colleges, colleges2023, by="unitid")
+
+colleges <- colleges[, c(1:10,13)]
+colleges <- colleges %>%
+  rename(name=institution.name.x, year=year.x,
+         applicants2022=ADM2022_RV.Applicants.total,
+         applicants2023=ADM2023.Applicants.total,
+         acceptRt=DRVADM2022_RV.Percent.admitted...total,
+         cost=DRVIC2022.Tuition.and.fees..2022.23,
+         retentionRt=EF2022D_RV.Full.time.retention.rate..2022,
+         percentAid=SFA2122_RV.Percent.of.full.time.first.time.undergraduates.awarded.any.financial.aid,
+         GPA=ADM2022_RV.Secondary.school.GPA,
+         testScores=ADM2022_RV.Admission.test.scores)
+
+colleges <- na.omit(colleges)
+
+colleges$GPA <- ifelse(colleges$GPA == 
+                         "Required to be considered for admission", 1, 0)
+colleges$testScores <- ifelse(colleges$testScores == 
+                         "Required to be considered for admission", 1, 0)
+```
+
+All data used in this project was gathered from the Integrated Postsecondary Education Data System (IPEDS), a service of the United States Department of Education that conducts annual surveys of every postsecondary institution in the country.
+
+The cases for this dataset are the 1200 most applied to four-year postsecondary institutions in the United States. The response variable was how many applications each institution received in 2023. The predictor variables are acceptance rate, cost of tuition and fees, retention rate, percentage of students that received financial aid, and whether or not a school is test-optional (all collected from the 2022-2023 academic year). 
+
+\section{3. Methods}
+
+This study applies a generalized linear modeling framework. Because the response variable, the number of applicants, is a non-negative count and exhibited substantial overdispersion, I modeled it using a negative binomial regression with a log link function. This specification allows the conditional expectation of applicant volume to be expressed as an exponential function of institutional predictors while accommodating overdispersion beyond the Poisson assumption.
+
+\subsection{3.1 Model Specification}
+
+Let $Y_i$ denote the number of applicants in 2023 for institution $i$, and let $\mu_i = E[Y_i]$. The model assumes
+\[
+\log \mu_i = \beta_0 + \beta_t T_i + \beta_r r_i + \beta_a a_i + \beta_c c_i + \beta_p p_i + \beta_{pp} p_i^2 + \beta_{ra}(r_i a_i) + \beta_{rp}(r_i p_i),
+\]
+where
+\begin{itemize}
+    \item $T_i =$ indicator for whether standardized test scores are required (1) or optional (0),
+    \item $r_i = \text{retention rate}$,
+    \item $a_i = \text{acceptance rate}$,
+    \item $c_i = \log(\text{cost of attendance})$,
+    \item $p_i = \text{percent of students receiving financial aid}$.
+\end{itemize}
+
+The quadratic term $p_i^2$ captures potential nonlinearity in the role of financial aid, while the interactions $r_i a_i$ and $r_i p_i$ allow the effect of acceptance rate and financial aid to vary by retention rate. The variance of $Y_i$ is modeled as $\mathrm{Var}(Y_i) = \mu_i + \mu_i^2/\theta$, where $\theta$ is the dispersion parameter.
+
+\subsection{3.2 Model Selection and Diagnostics}
+
+Candidate specifications were compared using likelihood ratio tests against a reduced baseline model. Transformations were applied where appropriate to improve model fit and interpretability: cost was log-transformed, and percent aid was augmented with a quadratic term. These transformations were to be expected, as cost varies from very low to very high values, and percent aid follows a roughly quadratic shape as shown in Fig. 1.  
+
+```{r, echo=FALSE, include=FALSE}
+plot3 <- ggplot(data=colleges, aes(x=percentAid, y=log(applicants2023))) + 
+  geom_point() + geom_smooth(se=FALSE) +
+  labs(x="Percentage of Students Receiving Financial Aid", y="log Applicants in 2023")
+
+ggsave("aidPlot.png", plot3, width = 10, height = 8, units = "cm", dpi = 300)
+```
+
+```{r, echo=FALSE, fig.cap="Approximately quadratic relationship between percent of students receiving aid and applicant volume in 2023.", out.width="50%"}
+knitr::include_graphics("aidPlot.png")
+```
+
+Multicollinearity among predictors was assessed using generalized variance inflation factors (GVIFs), leading to the removal of interaction terms due to extreme collinearity. Goodness-of-fit was evaluated through residual plots, Q--Q plots, and comparison of observed versus predicted application counts. Appendix A presents residual plots showing approximate variance stabilization under the negative binomial model
+
+\subsection{3.3 Interpretation}
+
+Under the log link, estimated coefficients are interpreted multiplicatively: $\exp(\beta_j)$ represents the multiplicative change in expected applicant volume associated with a one-unit increase in predictor $X_j$, holding other variables constant. For interaction terms, marginal effects were computed at representative values (minimum, median, and maximum) of the interacting predictor to aid interpretation.
+
+\section{4. Results}
+
+When fitted to the data the model gave the following coefficient and standard error estimates:
+
+```{r, echo=FALSE, include=FALSE}
+library(MASS)
+
+colleges.lm <- glm.nb(data=colleges, applicants2023 ~ testScores + 
+                        retentionRt * acceptRt + log(cost) + 
+                        retentionRt * percentAid + I(percentAid^2))
+
+summary(colleges.lm)
+```
+
+| Predictor                              | Estimate  | Std. Error  | p-value    |
+|----------------------------------------|-----------|-------------|------------|
+| Intercept                              | -4.70     | 2.52        | 6.18e-02   |
+| Test scores required                   | -0.247    | 9.80e-02    | 1.17e-02   |
+| Retention rate                         | 0.153     | 2.18e-02    | 2.54e-12   |
+| Acceptance rate                        | 2.01e-02  | 9.44e-03    | 3.30e-02   |
+| Log cost                               | -0.419    | 3.79e-02    | 2.00e-16   |
+| Percent of students on aid             | 0.240     | 4.03e-02    | 2.63e-09   |
+| (Percent aid)$^2$                      | -1.10e-03 | 1.62e-04    | 1.34e-11   |
+| Retention rate $\times$ acceptance rate| -3.04e-04 | 1.17e-04    | 9.68e-03   |
+| Retention rate $\times$ percent aid    | -8.88e-04 | 2.61e-04    | 6.61e-04   |
+
+```{r, echo=FALSE, include=FALSE}
+collegesA.lm <- glm.nb(data=colleges, applicants2023 ~ acceptRt + retentionRt
+                   + testScores + log(cost) + percentAid + I(percentAid^2))
+colleges2.lm <- glm.nb(data=colleges, applicants2023 ~ acceptRt * testScores +
+                     retentionRt + log(cost) + percentAid + I(percentAid^2))
+colleges3.lm <- glm.nb(data=colleges, applicants2023 ~ acceptRt * log(cost) +
+                     retentionRt + testScores + percentAid + I(percentAid^2))
+colleges4.lm <- glm.nb(data=colleges, applicants2023 ~ acceptRt * percentAid +
+                     retentionRt + testScores + log(cost) + I(percentAid^2))
+colleges5.lm <- glm.nb(data=colleges, applicants2023 ~ acceptRt + retentionRt
+                   * testScores + log(cost) + percentAid + I(percentAid^2))
+colleges6.lm <- glm.nb(data=colleges, applicants2023 ~ acceptRt + retentionRt
+                   * log(cost) + testScores + percentAid + I(percentAid^2))
+colleges7.lm <- glm.nb(data=colleges, applicants2023 ~ acceptRt + retentionRt
+                   * percentAid + testScores + log(cost) + I(percentAid^2))
+colleges8.lm <- glm.nb(data=colleges, applicants2023 ~ acceptRt + retentionRt
+                   + testScores * log(cost) + percentAid + I(percentAid^2))
+colleges9.lm <- glm.nb(data=colleges, applicants2023 ~ acceptRt + retentionRt
+                   + testScores * percentAid + log(cost) + I(percentAid^2))
+colleges10.lm <- glm.nb(data=colleges, applicants2023 ~ acceptRt + retentionRt
+                   + testScores + log(cost) * percentAid + I(percentAid^2))
+
+anova(collegesA.lm, colleges.lm, test="LRT")
+anova(collegesA.lm, colleges2.lm, test="LRT")
+anova(collegesA.lm, colleges3.lm, test="LRT")
+anova(collegesA.lm, colleges4.lm, test="LRT")
+anova(collegesA.lm, colleges5.lm, test="LRT")
+anova(collegesA.lm, colleges6.lm, test="LRT")
+anova(collegesA.lm, colleges7.lm, test="LRT")
+anova(collegesA.lm, colleges8.lm, test="LRT")
+anova(collegesA.lm, colleges9.lm, test="LRT")
+anova(collegesA.lm, colleges10.lm, test="LRT")
+```
+
+When comparing candidates to the baseline reduced model, the only significant interaction terms were between retention rate and each of acceptance rate (p-value: 1.50e-07), percent aid (p-value: 6.97e-07), and cost (p-value: 9.40e-03). Note that there was also a significant interaction term between acceptance rate and percent aid but this along with the cost interaction term exhibited extremely high multicollinearity and thus were dropped from the model.  
+
+An example of one of these interactions is illustrated visually in Fig. 2, as different levels of retention rate drastically impact the relationship between acceptance rate and applicants in 2023.
+
+```{r, echo=FALSE, include=FALSE}
+colleges$ret_bin <- cut(colleges$retentionRt, breaks = 4)
+
+plot4 <- ggplot(colleges, aes(x = acceptRt, y = log(applicants2023), color = ret_bin)) +
+  geom_point(alpha=0.2) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(x="Acceptance Rate", y="log Applicants in 2023",
+       color="Retention Rate Range")
+
+ggsave("interactionPlot.png", plot4, width = 18, height = 8, units = "cm", dpi = 300)
+```
+
+```{r, echo=FALSE, fig.cap="Relationship between acceptance rate and volume of applicants in 2023, separated by ranges of retention rate.", out.width="80%"}
+knitr::include_graphics("interactionPlot.png")
+```
+
+\section{5. Discussion}
+
+\subsection{5.1 Interpreting Results}
+
+This model presents several interesting insights into the college admission process, particularly when looking at the significant interaction terms.
+
+For the first term, which is displayed in Fig. 2, the model predicts that an increase of a single percentage of acceptance rate increases 2023 applicant volume by an average of 1.0% at the lowest retention rate of 32.9%. At the median retention rate of 76.5%, the same increase in acceptance rate decreases 2023 applicant volume by 0.3% on average, and at the highest retention rate of 99.1%, it decreases the applicant volume by 1.0% on average. We can see that at institutions with very low retention rates, a school that accepts a larger proportion of students will get drastically more applicants. Conversely, at schools with very high retention rates, the more selective they are the more applicants they will get on average.
+
+Next, for the interaction between retention rate and percent aid, the latter has a concave quadratic relationship with the response variable. The model predicts that at the minimum retention rate, the maximum applicants, or turning point of the curve, is when 95.8% of students receive financial aid, on average. At the median retention rate this drops to a mean of 78.2% of students, and at the maximum retention rate 69.1% of students. This provides insight into how financial aid becomes less of a deciding factor for students applying to higher prestige schools. 
+
+Finally, note that when compared to test optional schools, the model predicts that requiring students to submit test scores results in a mean decrease of 26.1% in 2023 applicant volume. 
+
+\subsection{5.2 Ethical Concerns}
+
+One notable limitation of this analysis is lack of representation of smaller, less funded colleges in the dataset. When cleaning the IPEDS data, I found that schools with fewer than 300 students more often than not had incomplete variable reporting in the categories I was looking for. This rendered them impractical for the purposes of this project, even though they are still relevant members of the population and likely contained important information for linear regression analysis. 
+
+Although the results from the model are still relevant, this lack of completeness in the data can still bring up ethical concerns. The 2025 NeurIPS Code of Ethics advises against models or datasets that "encode, contain or exacerbate bias," which may be present here, especially in some of the interaction terms that condition by retention rate. 
+
+\newpage
+
+\section{References}
+
+\hangindent=0.7cm Hossler, D., Schmit, J., & Vesper, N. (1999). *Going to college: How social, economic, and educational factors influence the decisions students make*. Johns Hopkins University Press.
+
+\hangindent=0.7cm U.S. Department of Education, National Center for Education Statistics. (2023). *Integrated Postsecondary Education Data System (IPEDS), 2022–2023*. https://nces.ed.gov/ipeds/
+
+\hangindent=0.7cm NeurIPS. (2025). *NeurIPS code of ethics*. https://nips.cc/public/EthicsGuidelines
+
+
+\section{Appendices}
+
+\subsection{Appendix A: Diagnostic Plots}
+
+```{r, echo=FALSE, include=FALSE}
+aug <- augment(colleges.lm)
+aug <- aug %>%
+  rename(cost = "log(cost)")
+
+# Apply some margin to prevent clipping
+common_theme <- theme(plot.margin = margin(10, 10, 10, 10))
+
+plot1 <- ggplot(aug, aes(y = .resid, x = acceptRt)) + geom_point() + common_theme
+plot2 <- ggplot(aug, aes(y = .resid, x = retentionRt)) + geom_point() + common_theme
+plot3 <- ggplot(aug, aes(y = .resid, x = testScores)) + geom_jitter() + common_theme
+plot4 <- ggplot(aug, aes(y = .resid, x = log(cost))) + geom_point() + common_theme
+plot5 <- ggplot(aug, aes(y = .resid, x = (percentAid + percentAid^2))) + geom_point() + common_theme
+plot6 <- ggplot(aug, aes(sample = .resid)) + geom_qq() + 
+  geom_qq_line() + labs(y = "sample quantiles", x = "normal quantiles") + 
+  common_theme
+
+# Combine plots without specifying height here
+final_plot <- (plot1 + plot2) /
+              (plot3 + plot4) /
+              (plot5 + plot6)
+
+# Save to file with exact height: 3 rows * 4 cm = 12 cm
+ggsave("residuals_plot.png", final_plot, width = 20, height = 18, units = "cm", dpi = 300)
+```
+
+```{r, echo=FALSE, out.width="100%"}
+knitr::include_graphics("residuals_plot.png")
+```

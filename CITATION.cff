@@ -1,0 +1,23 @@
+```yaml
+cff-version: 1.2.0
+title: "An Empirical Study of Factors Influencing Application Volume at U.S. Postsecondary Institutions"
+authors:
+  - family-names: Hassel
+    given-names: William
+date-released: 2025-08-16
+version: "1.0.0"
+repository-code: "https://github.com/whassel52/college-applicants-model"
+type: software
+license: MIT
+message: "If you use this work, please cite it using the metadata below."
+abstract: >
+  This project investigates factors influencing the number of applications received by colleges in the United States, focusing on how public-facing variables such as test scores, tuition costs, and financial aid interact with institutional characteristics. Using data from the 2022–2023 admissions cycle, I modeled applicant volume using a log-linked negative binomial regression with interaction and nonlinear terms. Results suggest that the effect of acceptance rate and percent aid on application volume depends on a college’s retention rate, and that test-optional schools receive significantly more applicants. These findings illustrate how a college's appeal to prospective students may be shaped by the combined presentation of several key metrics.
+preferred-citation:
+  type: report
+  title: "An Empirical Study of Factors Influencing Application Volume at U.S. Postsecondary Institutions"
+  authors:
+    - family-names: Hassel
+      given-names: William
+  year: 2025
+  notes: "Preprint available at report/collegePaper.pdf"
+  url: "https://github.com/whassel52/college-applicants-model"
